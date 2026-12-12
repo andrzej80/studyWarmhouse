@@ -1,0 +1,213 @@
+@startuml WarmHouse_ER
+title ER-диаграмма: «Тёплый дом», To-Be
+
+hide circle
+hide methods
+skinparam packageStyle rectangle
+skinparam nodesep 40
+skinparam ranksep 60
+
+package "БД пользователей" as users_db {
+  entity "User\nПользователь" as user {
+    * id : uuid <<PK>>
+    --
+    * email : varchar <<UK>>
+    * password_hash : varchar
+    * name : varchar
+    * role : varchar (user, support)
+    * created_at : timestamptz
+  }
+
+  entity "RefreshToken\nТокен обновления" as refresh_token {
+    * id : uuid <<PK>>
+    --
+    * user_id : uuid <<FK>>
+    * token_hash : varchar <<UK>>
+    * expires_at : timestamptz
+    revoked_at : timestamptz
+  }
+
+  entity "HomeAccess\nДоступ к дому" as home_access {
+    * user_id : uuid <<PK, FK>>
+    * home_id : uuid <<PK, FK>>
+    --
+    * role : varchar (owner, member)
+    * granted_at : timestamptz
+  }
+
+  entity "Home\nДом" as home {
+    * id : uuid <<PK>>
+    --
+    * name : varchar
+    * address : varchar
+    * created_at : timestamptz
+  }
+
+  entity "Room\nПомещение" as room {
+    * id : uuid <<PK>>
+    --
+    * home_id : uuid <<FK>>
+    * name : varchar
+  }
+}
+
+package "БД устройств" as devices_db {
+  entity "Device\nУстройство" as device {
+    * id : uuid <<PK>>
+    --
+    * type_id : uuid <<FK>>
+    * home_id : uuid
+    room_id : uuid
+    * name : varchar
+    serial_number : varchar
+    address : varchar
+    key_hash : varchar
+    * status : varchar (pending, online, offline)
+    * created_at : timestamptz
+    --
+    UNIQUE (type_id, serial_number)
+  }
+
+  entity "DeviceType\nТип устройства" as device_type {
+    * id : uuid <<PK>>
+    --
+    * name : varchar
+    * manufacturer : varchar
+    * protocol : varchar
+  }
+
+  entity "Capability\nВозможность" as capability {
+    * id : uuid <<PK>>
+    --
+    * device_type_id : uuid <<FK>>
+    * code : varchar
+    * kind : varchar (control, measure)
+    unit : varchar
+    allowed_values : varchar[]
+    --
+    UNIQUE (device_type_id, code)
+  }
+
+  entity "DeviceState\nСостояние" as device_state {
+    * device_id : uuid <<PK, FK>>
+    * capability_id : uuid <<PK, FK>>
+    --
+    * value : varchar
+    * updated_at : timestamptz
+  }
+
+  entity "Command\nКоманда" as command {
+    * id : uuid <<PK>>
+    --
+    * request_id : uuid <<UK>>
+    * device_id : uuid <<FK>>
+    * capability_id : uuid <<FK>>
+    * value : varchar
+    * source : varchar (user, scenario)
+    * initiator_id : uuid
+    * status : varchar (requested, completed, failed)
+    error : varchar
+    * created_at : timestamptz
+    * expires_at : timestamptz
+  }
+
+  entity "OutboxMessage\nСообщение для Kafka" as outbox {
+    * id : uuid <<PK>>
+    --
+    * type : varchar
+    * key : varchar
+    * payload : jsonb
+    * created_at : timestamptz
+    sent_at : timestamptz
+  }
+}
+
+package "БД телеметрии" as telemetry_db {
+  entity "TelemetryData\nПоказание" as telemetry {
+    * device_id : uuid <<PK>>
+    * capability_code : varchar <<PK>>
+    * measured_at : timestamptz <<PK>>
+    --
+    * home_id : uuid
+    * value : double precision
+    * unit : varchar
+    * received_at : timestamptz
+  }
+}
+
+package "БД сценариев" as scenarios_db {
+  entity "Scenario\nСценарий" as scenario {
+    * id : uuid <<PK>>
+    --
+    * home_id : uuid
+    * name : varchar
+    * enabled : boolean
+    * min_interval_sec : int
+    last_run_at : timestamptz
+  }
+
+  entity "Condition\nУсловие" as condition {
+    * id : uuid <<PK>>
+    --
+    * scenario_id : uuid <<FK>>
+    * type : varchar (device, schedule)
+    device_id : uuid
+    capability_code : varchar
+    operator : varchar
+    value : varchar
+    schedule : varchar
+    * is_met : boolean
+  }
+
+  entity "Action\nДействие" as action {
+    * id : uuid <<PK>>
+    --
+    * scenario_id : uuid <<FK>>
+    * position : int
+    * device_id : uuid
+    * capability_code : varchar
+    * value : varchar
+  }
+
+  entity "ScenarioRun\nЗапуск сценария" as run {
+    * id : uuid <<PK>>
+    --
+    * scenario_id : uuid <<FK>>
+    * started_at : timestamptz
+    * status : varchar
+  }
+}
+
+' Связи внутри одной БД: внешние ключи
+user ||--o{ refresh_token
+user ||--o{ home_access
+home ||--|{ home_access
+home ||--o{ room
+
+device_type ||--o{ device
+device_type ||--|{ capability
+device ||--o{ device_state
+device ||--o{ command
+capability ||--o{ device_state
+capability ||--o{ command
+
+scenario ||--|{ condition
+scenario ||--|{ action
+scenario ||--o{ run
+
+' Связи между БД: только идентификатор, без внешнего ключа
+home ||..o{ device
+room |o..o{ device
+device ||..o{ telemetry
+home ||..o{ scenario
+device |o..o{ condition
+device ||..o{ action
+
+legend right
+  * - обязательное поле
+  PK - первичный ключ, FK - внешний ключ, UK - уникальное значение
+  Сплошная линия - связь внутри одной БД (внешний ключ)
+  Пунктир - связь между БД разных сервисов (только идентификатор)
+endlegend
+
+@enduml

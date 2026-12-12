@@ -10,7 +10,8 @@ package "Модель" {
     +HomeId: Guid
     +RoomId: Guid?
     +Name: string
-    +SerialNumber: string
+    +SerialNumber: string?
+    +Address: string?
     +Status: DeviceStatus
     +Supports(capability: string, value: string): bool
     +ApplyState(capability: string, value: string, at: DateTime): void
@@ -44,6 +45,7 @@ package "Модель" {
     +Capability: string
     +Value: string
     +Source: CommandSource
+    +InitiatorId: Guid
     +Status: CommandStatus
     +CreatedAt: DateTime
     +ExpiresAt: DateTime
@@ -91,6 +93,7 @@ package "Обработка команд" {
     +Capability: string
     +Value: string
     +Source: CommandSource
+    +InitiatorId: Guid
   }
 
   interface IDeviceRepository {
