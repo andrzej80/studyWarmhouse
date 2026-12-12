@@ -1,0 +1,44 @@
+@startuml WarmHouse_Component_DeviceGateway
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+title Диаграмма компонентов: шлюз устройств
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+Container(devices, "Сервис управления устройствами", "C#, .NET", "Реестр устройств")
+ContainerQueue(broker, "Брокер сообщений", "Kafka", "События и команды")
+
+Container_Boundary(gateway, "Шлюз устройств") {
+  Component(consumer, "Приёмник сообщений", "Kafka consumer", "Получает команды и изменения устройств")
+  Component(publisher, "Издатель событий", "Kafka producer", "Публикует показания, состояния и результаты команд")
+  Component(config, "Настройки устройств", "Кэш в памяти", "Протокол, адрес, ключ и дом каждого устройства")
+  Component(dispatcher, "Отправка команд", "Сервис", "Отбрасывает просроченные команды, выбирает адаптер, следит за таймаутом и повторами")
+  Component(normalizer, "Обработка данных", "Сервис", "Проверяет данные устройств и приводит их к единому формату")
+  Component(mqtt, "Адаптер MQTT", "Go", "Связь с устройствами по MQTT")
+  Component(http, "Адаптер HTTP", "Go", "Опрашивает уже установленные датчики (Temperature API)")
+  Component(partner, "Адаптеры партнёров", "Go", "Точка расширения для новых протоколов")
+}
+
+System_Ext(home_devices, "Устройства в доме", "Устройства партнёров: датчики, реле отопления, свет, ворота и другие")
+
+Rel(consumer, broker, "Читает: device.command.requested, device.registered / updated / removed", "Kafka")
+Rel(publisher, broker, "Публикует: telemetry.received, device.state.reported, device.command.completed / failed", "Kafka")
+Rel(consumer, dispatcher, "Команда")
+Rel(consumer, config, "Изменение устройства")
+Rel(config, devices, "Загружает настройки при запуске", "HTTP/JSON")
+Rel(dispatcher, config, "Узнаёт протокол и адрес")
+Rel(dispatcher, mqtt, "Команда")
+Rel(dispatcher, http, "Команда")
+Rel(dispatcher, partner, "Команда")
+Rel(dispatcher, publisher, "Результат команды")
+Rel_U(mqtt, normalizer, "Данные устройства")
+Rel_U(http, normalizer, "Данные устройства")
+Rel_U(partner, normalizer, "Данные устройства")
+Rel_U(normalizer, config, "Узнаёт дом и проверяет ключ")
+Rel_U(normalizer, publisher, "Показание или состояние")
+BiRel_D(mqtt, home_devices, "Команды и данные", "MQTT")
+BiRel_D(http, home_devices, "Команды и опрос", "HTTP/JSON")
+BiRel_D(partner, home_devices, "Команды и данные", "Протоколы партнёров")
+
+@enduml

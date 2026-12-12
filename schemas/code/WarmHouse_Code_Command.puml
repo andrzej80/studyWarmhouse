@@ -1,0 +1,67 @@
+@startuml WarmHouse_Code_Command
+title Диаграмма кода: выполнение команды «включить отопление»
+
+autonumber
+actor "Пользователь" as user
+participant "Веб-приложение" as web
+participant "API Gateway" as gw
+box "Сервис управления устройствами"
+  participant "API устройств" as api
+  participant "CommandHandler" as handler
+  participant "StateManager" as state
+  database "БД устройств" as db
+  participant "Отправитель\nсообщений" as outbox
+end box
+queue "Брокер\nсообщений" as broker
+participant "Шлюз устройств" as dg
+participant "Реле отопления" as relay
+
+user -> web : Включить отопление
+web -> gw : POST /devices/{id}/commands
+gw -> api : POST /devices/{id}/commands
+api -> db : Найти устройство
+api -> api : Проверить токен и доступ к дому устройства
+api -> handler : Handle(request)
+handler -> db : Получить тип и возможности устройства
+handler -> handler : device.Supports("switch", "on")
+
+alt Возможность не поддерживается
+  handler --> api : Ошибка
+  api --> gw : 422
+  gw --> web : 422
+else Команда принята
+  handler -> db : В одной транзакции сохранить\nкоманду и сообщение outbox
+  handler --> api : Command (Requested)
+  api --> gw : 202, id команды
+  gw --> web : 202, id команды
+
+  outbox -> db : Прочитать неотправленные сообщения
+  outbox -> broker : device.command.requested
+  broker -> dg : device.command.requested
+  dg -> dg : Проверить срок действия команды
+  opt Срок действия не истёк
+    dg -> relay : Включить (протокол устройства)
+  end
+
+  alt Устройство ответило
+    relay --> dg : Выполнено
+    dg -> broker : device.command.completed
+    broker -> state : device.command.completed
+    state -> db : Команда Completed, состояние "on",\nсообщение outbox
+    outbox -> db : Прочитать неотправленные сообщения
+    outbox -> broker : device.state.changed
+  else Команда просрочена или нет ответа после повторов
+    dg -> broker : device.command.failed
+    broker -> state : device.command.failed
+    state -> db : Команда Failed
+  end
+
+  web -> gw : GET /commands/{id}
+  gw -> api : GET /commands/{id}
+  api -> db : Прочитать статус
+  api --> gw : Статус команды
+  gw --> web : Статус команды
+  web --> user : Отопление включено или ошибка
+end
+
+@enduml

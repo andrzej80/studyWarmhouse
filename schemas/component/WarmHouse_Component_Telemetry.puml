@@ -1,0 +1,32 @@
+@startuml WarmHouse_Component_Telemetry
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+title Диаграмма компонентов: сервис телеметрии
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+Container(api_gateway, "API Gateway", "Nginx", "Единая точка входа")
+
+Container_Boundary(telemetry, "Сервис телеметрии") {
+  Component(api, "API телеметрии", "FastAPI", "Отдаёт текущие показания и историю только из БД")
+  Component(access, "Проверка доступа", "Middleware", "Проверяет подпись токена и сравнивает дом со списком домов в токене. В БД не обращается")
+  Component(query, "Чтение показаний", "Сервис", "Находит последнее значение и историю за период")
+  Component(consumer, "Приёмник показаний", "Kafka consumer", "Забирает показания из Kafka и передаёт на запись")
+  Component(processor, "Обработчик показаний", "Сервис", "Сохраняет показания в БД без дублей")
+  Component(repo, "Репозиторий показаний", "SQLAlchemy", "Доступ к данным")
+}
+
+ContainerDb(db, "БД телеметрии", "TimescaleDB", "История показаний")
+ContainerQueue(broker, "Брокер сообщений", "Kafka", "События и команды")
+
+Rel(api_gateway, api, "Запросы пользователя", "HTTP/JSON")
+Rel(api, access, "Передаёт токен и дом")
+Rel(api, query, "Запрашивает показания")
+Rel(query, repo, "Читает")
+Rel(consumer, broker, "Читает: telemetry.received", "Kafka")
+Rel(consumer, processor, "Передаёт показание")
+Rel(processor, repo, "Сохраняет")
+Rel(repo, db, "Читает и пишет", "SQL")
+
+@enduml
