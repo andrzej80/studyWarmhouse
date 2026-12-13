@@ -1,0 +1,82 @@
+asyncapi: 3.0.0
+info:
+  title: Сообщения сервиса телеметрии
+  version: 1.0.0
+
+defaultContentType: application/json
+
+servers:
+  kafka:
+    host: kafka:9092
+    protocol: kafka
+
+channels:
+  telemetry:
+    address: telemetry
+    description: Показания датчиков
+    messages:
+      telemetryReceived:
+        $ref: '#/components/messages/TelemetryReceived'
+
+operations:
+  receiveTelemetry:
+    action: receive
+    summary: Получить новое показание и сохранить его
+    channel:
+      $ref: '#/channels/telemetry'
+
+components:
+  messages:
+    TelemetryReceived:
+      name: telemetry.received
+      title: Новое показание
+      payload:
+        $ref: '#/components/schemas/TelemetryReceivedPayload'
+      examples:
+        - name: temperature
+          summary: Показание температуры
+          payload:
+            messageId: 22222222-1a2b-4c3d-8e4f-000000000001
+            type: telemetry.received
+            occurredAt: '2026-12-12T10:14:31Z'
+            data:
+              deviceId: 3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a
+              homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+              capability: temperature
+              value: 21.5
+              unit: °C
+              measuredAt: '2026-12-12T10:14:30Z'
+
+  schemas:
+    TelemetryReceivedPayload:
+      type: object
+      required: [messageId, type, occurredAt, data]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        type:
+          const: telemetry.received
+        occurredAt:
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [deviceId, homeId, capability, value, unit, measuredAt]
+          properties:
+            deviceId:
+              type: string
+              format: uuid
+            homeId:
+              type: string
+              format: uuid
+            capability:
+              type: string
+            value:
+              type: number
+            unit:
+              type: string
+            measuredAt:
+              type: string
+              format: date-time
+              description: Время измерения
