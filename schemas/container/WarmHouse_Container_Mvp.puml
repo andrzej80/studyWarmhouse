@@ -1,0 +1,47 @@
+@startuml WarmHouse_Container_Mvp
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+title Диаграмма контейнеров: «Тёплый дом», переходный этап (MVP)
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+Person(user, "Пользователь", "Управляет домом через старый и новый API")
+
+System_Boundary(warmhouse, "Экосистема «Тёплый дом»") {
+  Container(api_gateway, "API Gateway", "Nginx", "Направляет запросы в монолит или в новые сервисы")
+
+  Container(monolith, "Монолит", "Go, Gin", "Старый API датчиков. Код не менялся")
+  Container(devices, "Сервис управления устройствами", "C#, .NET", "Реестр устройств, команды и состояния. Переносит датчики из монолита")
+  Container(telemetry, "Сервис телеметрии", "Python, FastAPI", "Хранит и отдаёт показания")
+  Container(device_gateway, "Шлюз устройств", "Go", "Опрашивает датчики, выполняет команды, отдаёт температуру монолиту")
+
+  ContainerDb(monolith_db, "БД монолита", "PostgreSQL", "Датчики")
+  ContainerDb(devices_db, "БД устройств", "PostgreSQL", "Устройства, типы, команды, состояния, связь с датчиками монолита")
+  ContainerDb(telemetry_db, "БД телеметрии", "TimescaleDB", "История показаний")
+  ContainerQueue(broker, "Брокер сообщений", "Kafka", "Передаёт события и команды между сервисами")
+}
+
+System_Ext(temperature_api, "Temperature API", "Имитация датчиков температуры")
+
+Rel(user, api_gateway, "Отправляет запросы", "HTTP/JSON")
+
+Rel(api_gateway, monolith, "/api/v1/sensors", "HTTP/JSON")
+Rel(api_gateway, devices, "/api/v1/devices, /device-types, /commands", "HTTP/JSON")
+Rel(api_gateway, telemetry, "/api/v1/telemetry", "HTTP/JSON")
+
+Rel(monolith, monolith_db, "Читает и пишет", "SQL")
+Rel(devices, devices_db, "Читает и пишет", "SQL")
+Rel(telemetry, telemetry_db, "Читает и пишет", "SQL")
+
+Rel(devices, monolith, "Забирает список датчиков", "HTTP/JSON")
+Rel(monolith, device_gateway, "Запрашивает температуру", "HTTP/JSON")
+Rel(device_gateway, devices, "Загружает настройки устройств при запуске", "HTTP/JSON")
+
+Rel(devices, broker, "Публикует команды и изменения устройств, читает состояния и результаты", "Kafka")
+Rel(telemetry, broker, "Читает показания", "Kafka")
+Rel(device_gateway, broker, "Читает команды и изменения устройств, публикует показания, состояния и результаты", "Kafka")
+
+Rel(device_gateway, temperature_api, "Получает температуру", "HTTP/JSON")
+
+@enduml
