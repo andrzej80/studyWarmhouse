@@ -247,59 +247,57 @@
 
 # Задание 5. Работа с docker и docker-compose
 
-Перейдите в apps.
+Монолит, датчик температуры и база данных запускаются вместе через [docker-compose.yml](apps/docker-compose.yml).
 
-Там находится приложение-монолит для работы с датчиками температуры. В README.md описано как запустить решение.
+| Контейнер | Порт | Назначение |
+| --- | --- | --- |
+| `smarthome-app` | 8080 | Монолит, его код не менялся |
+| `temperature-api` | 8081 | Имитация датчиков температуры |
+| `smarthome-postgres` | 5432 | PostgreSQL 16. При первом запуске выполняет [init.sql](apps/smart_home/init.sql) |
 
-Вам нужно:
+### 1. Приложение temperature-api
 
-1) сделать простое приложение temperature-api на любом удобном для вас языке программирования, которое при запросе /temperature?location= будет отдавать рандомное значение температуры.
+[temperature-api](apps/temperature-api) написано на Go и использует только стандартную библиотеку. На каждый запрос возвращает случайную температуру от 15 до 30 °C.
 
-Locations - название комнаты, sensorId - идентификатор названия комнаты
+| Запрос | Назначение |
+| --- | --- |
+| `GET /temperature?location=Kitchen` | Температура по названию комнаты |
+| `GET /temperature/{sensorId}` | Температура по номеру датчика, этот запрос использует монолит |
 
-```
-	// If no location is provided, use a default based on sensor ID
-	if location == "" {
-		switch sensorID {
-		case "1":
-			location = "Living Room"
-		case "2":
-			location = "Bedroom"
-		case "3":
-			location = "Kitchen"
-		default:
-			location = "Unknown"
-		}
-	}
+Если указана только комната, номер датчика определяется по ней, и наоборот: 1 - Living Room, 2 - Bedroom, 3 - Kitchen. Для остальных комнат возвращается номер 0, для остальных номеров - комната Unknown.
 
-	// If no sensor ID is provided, generate one based on location
-	if sensorID == "" {
-		switch location {
-		case "Living Room":
-			sensorID = "1"
-		case "Bedroom":
-			sensorID = "2"
-		case "Kitchen":
-			sensorID = "3"
-		default:
-			sensorID = "0"
-		}
-	}
+Пример ответа:
+
+```json
+{
+  "value": 26.18,
+  "unit": "°C",
+  "timestamp": "2026-12-13T14:45:38Z",
+  "location": "Kitchen",
+  "status": "active",
+  "sensor_id": "3",
+  "sensor_type": "temperature",
+  "description": "Temperature sensor in Kitchen"
+}
 ```
 
-2) Приложение следует упаковать в Docker и добавить в docker-compose. Порт по умолчанию должен быть 8081
+### 2. Запуск
 
-3) Кроме того для smart_home приложения требуется база данных - добавьте в docker-compose файл настройки для запуска postgres с указанием скрипта инициализации ./smart_home/init.sql
+```bash
+cd apps
+docker compose up --build -d
+```
 
-Для проверки можно использовать Postman коллекцию smarthome-api.postman_collection.json и вызвать:
+Монолит запускается после того, как база данных готова к работе. Данные хранятся в томе `postgres_data`. Остановить контейнеры и удалить данные можно командой `docker compose down -v`.
 
-- Create Sensor
-- Get All Sensors
+Логин, пароль и порты можно изменить в файле `.env`, образец - [.env.example](apps/.env.example). Без этого файла используются значения по умолчанию.
 
-Должно при каждом вызове отображаться разное значение температуры
+### 3. Проверка
 
-Ревьюер будет проверять точно так же.
+В Postman нужно импортировать [smarthome-api.postman_collection.json](apps/smarthome-api.postman_collection.json) и вызвать:
 
+1. **Create Sensor** - создаёт датчик. Температура в ответе равна 0, потому что при создании монолит её не запрашивает.
+2. **Get All Sensors** - при каждом вызове показывает новое значение температуры.
 
 # **Задание 6. Разработка MVP**
 
