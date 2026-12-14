@@ -1,0 +1,801 @@
+openapi: 3.0.3
+info:
+  title: API сервиса управления устройствами
+  version: 1.0.0
+
+servers:
+  - url: https://api.warmhouse.example/api/v1
+    description: API Gateway
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Устройства
+  - name: Типы устройств
+  - name: Команды
+
+paths:
+  /devices:
+    get:
+      tags: [Устройства]
+      operationId: listDevices
+      summary: Получить список устройств дома
+      parameters:
+        - name: homeId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+      responses:
+        '200':
+          description: Список устройств
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+              examples:
+                homeDevices:
+                  summary: В доме одно устройство
+                  value:
+                    items:
+                      - id: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+                        typeId: 9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d
+                        roomId: 5e8a1b3c-6d7f-4a2e-8b9c-0d1e2f3a4b5c
+                        name: Отопление в гостиной
+                        status: online
+                        states:
+                          - capability: switch
+                            value: 'off'
+                            updatedAt: '2026-12-12T10:00:00Z'
+                noDevices:
+                  summary: Устройств нет
+                  value:
+                    items: []
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags: [Устройства]
+      operationId: createDevice
+      summary: Подключить устройство
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDeviceRequest'
+            examples:
+              heatingRelay:
+                summary: Устройство само подключается к шлюзу
+                value:
+                  homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+                  roomId: 5e8a1b3c-6d7f-4a2e-8b9c-0d1e2f3a4b5c
+                  typeId: 9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d
+                  name: Отопление в гостиной
+                  serialNumber: HR-000123
+              temperatureSensor:
+                summary: Шлюз сам опрашивает датчик
+                value:
+                  homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+                  typeId: 1f2e3d4c-5b6a-4978-8796-a5b4c3d2e1f0
+                  name: Датчик температуры
+                  address: http://temperature-api:8081/temperature/7
+      responses:
+        '201':
+          description: Устройство добавлено
+          headers:
+            Location:
+              schema:
+                type: string
+              example: /api/v1/devices/7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedDevice'
+              examples:
+                created:
+                  summary: Устройство ждёт первого подключения
+                  value:
+                    device:
+                      id: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+                      homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+                      roomId: 5e8a1b3c-6d7f-4a2e-8b9c-0d1e2f3a4b5c
+                      name: Отопление в гостиной
+                      serialNumber: HR-000123
+                      address: null
+                      status: pending
+                      type:
+                        id: 9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d
+                        name: Реле отопления
+                        manufacturer: Partner One
+                        protocol: mqtt
+                        capabilities:
+                          - code: switch
+                            kind: control
+                            unit: null
+                            allowedValues: ['on', 'off']
+                      states: []
+                      createdAt: '2026-12-01T08:30:00Z'
+                    deviceKey: example-device-key
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Устройство этого типа с таким серийным номером уже подключено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                deviceExists:
+                  value:
+                    code: device_already_exists
+                    message: Устройство с таким серийным номером уже подключено
+        '422':
+          description: Указан неизвестный тип устройства
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unknownType:
+                  value:
+                    code: device_type_not_found
+                    message: Такого типа устройства нет
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /devices/{deviceId}:
+    get:
+      tags: [Устройства]
+      operationId: getDevice
+      summary: Получить устройство
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: Устройство найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+              examples:
+                heatingRelay:
+                  summary: Реле отопления
+                  value:
+                    id: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+                    homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+                    roomId: 5e8a1b3c-6d7f-4a2e-8b9c-0d1e2f3a4b5c
+                    name: Отопление в гостиной
+                    serialNumber: HR-000123
+                    address: null
+                    status: online
+                    type:
+                      id: 9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d
+                      name: Реле отопления
+                      manufacturer: Partner One
+                      protocol: mqtt
+                      capabilities:
+                        - code: switch
+                          kind: control
+                          unit: null
+                          allowedValues: ['on', 'off']
+                    states:
+                      - capability: switch
+                        value: 'off'
+                        updatedAt: '2026-12-12T10:00:00Z'
+                    createdAt: '2026-12-01T08:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/DeviceNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    patch:
+      tags: [Устройства]
+      operationId: updateDevice
+      summary: Изменить устройство
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDeviceRequest'
+            examples:
+              rename:
+                summary: Переименовать
+                value:
+                  name: Тёплый пол
+              clearRoom:
+                summary: Убрать из помещения
+                value:
+                  roomId: null
+      responses:
+        '200':
+          description: Устройство изменено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+              examples:
+                renamed:
+                  summary: Новое название
+                  value:
+                    id: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+                    homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+                    roomId: 5e8a1b3c-6d7f-4a2e-8b9c-0d1e2f3a4b5c
+                    name: Тёплый пол
+                    serialNumber: HR-000123
+                    address: null
+                    status: online
+                    type:
+                      id: 9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d
+                      name: Реле отопления
+                      manufacturer: Partner One
+                      protocol: mqtt
+                      capabilities:
+                        - code: switch
+                          kind: control
+                          unit: null
+                          allowedValues: ['on', 'off']
+                    states:
+                      - capability: switch
+                        value: 'off'
+                        updatedAt: '2026-12-12T10:00:00Z'
+                    createdAt: '2026-12-01T08:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/DeviceNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      tags: [Устройства]
+      operationId: deleteDevice
+      summary: Удалить устройство
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '204':
+          description: Устройство удалено
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/DeviceNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /device-types:
+    get:
+      tags: [Типы устройств]
+      operationId: listDeviceTypes
+      summary: Получить список типов устройств
+      responses:
+        '200':
+          description: Список типов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceTypeList'
+              examples:
+                deviceTypes:
+                  summary: Реле и датчик
+                  value:
+                    items:
+                      - id: 9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d
+                        name: Реле отопления
+                        manufacturer: Partner One
+                        protocol: mqtt
+                        capabilities:
+                          - code: switch
+                            kind: control
+                            unit: null
+                            allowedValues: ['on', 'off']
+                      - id: 1f2e3d4c-5b6a-4978-8796-a5b4c3d2e1f0
+                        name: Датчик температуры
+                        manufacturer: Partner Two
+                        protocol: http
+                        capabilities:
+                          - code: temperature
+                            kind: measure
+                            unit: °C
+                            allowedValues: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /devices/{deviceId}/commands:
+    post:
+      tags: [Команды]
+      operationId: createCommand
+      summary: Отправить команду устройству
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommandRequest'
+            examples:
+              turnOnHeating:
+                summary: Включить отопление
+                value:
+                  requestId: c3d1a7f2-5b64-4e0f-9f3a-1a2b3c4d5e6f
+                  capability: switch
+                  value: 'on'
+              lockGate:
+                summary: Запереть ворота
+                value:
+                  requestId: 0f9e8d7c-6b5a-4c3d-8e2f-1a0b9c8d7e6f
+                  capability: lock
+                  value: locked
+      responses:
+        '202':
+          description: Команда принята
+          headers:
+            Location:
+              schema:
+                type: string
+              example: /api/v1/commands/e4b7c1d0-2f3a-4b5c-8d6e-7f8091a2b3c4
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+              examples:
+                accepted:
+                  summary: Команда ждёт выполнения
+                  value:
+                    id: e4b7c1d0-2f3a-4b5c-8d6e-7f8091a2b3c4
+                    requestId: c3d1a7f2-5b64-4e0f-9f3a-1a2b3c4d5e6f
+                    deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+                    capability: switch
+                    value: 'on'
+                    source: user
+                    status: requested
+                    error: null
+                    createdAt: '2026-12-12T10:15:00Z'
+                    expiresAt: '2026-12-12T10:16:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/DeviceNotFound'
+        '409':
+          description: Этот requestId уже использован для другой команды
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                requestIdConflict:
+                  value:
+                    code: request_id_conflict
+                    message: requestId уже использован для другой команды
+        '422':
+          description: Устройство не поддерживает эту команду
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unsupportedCapability:
+                  summary: Нет такой возможности
+                  value:
+                    code: capability_not_supported
+                    message: Устройство не поддерживает возможность lock
+                unsupportedValue:
+                  summary: Недопустимое значение
+                  value:
+                    code: value_not_allowed
+                    message: 'Для switch допустимы значения: on, off'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /commands/{commandId}:
+    get:
+      tags: [Команды]
+      operationId: getCommandInfo
+      summary: Узнать статус команды
+      parameters:
+        - name: commandId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: e4b7c1d0-2f3a-4b5c-8d6e-7f8091a2b3c4
+      responses:
+        '200':
+          description: Команда найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Command'
+              examples:
+                completed:
+                  summary: Выполнена
+                  value:
+                    id: e4b7c1d0-2f3a-4b5c-8d6e-7f8091a2b3c4
+                    requestId: c3d1a7f2-5b64-4e0f-9f3a-1a2b3c4d5e6f
+                    deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+                    capability: switch
+                    value: 'on'
+                    source: user
+                    status: completed
+                    error: null
+                    createdAt: '2026-12-12T10:15:00Z'
+                    expiresAt: '2026-12-12T10:16:00Z'
+                failed:
+                  summary: Не выполнена
+                  value:
+                    id: e4b7c1d0-2f3a-4b5c-8d6e-7f8091a2b3c4
+                    requestId: c3d1a7f2-5b64-4e0f-9f3a-1a2b3c4d5e6f
+                    deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+                    capability: switch
+                    value: 'on'
+                    source: user
+                    status: failed
+                    error: Устройство не ответило
+                    createdAt: '2026-12-12T10:15:00Z'
+                    expiresAt: '2026-12-12T10:16:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Команда не найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                commandNotFound:
+                  value:
+                    code: command_not_found
+                    message: Команда не найдена
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+
+  schemas:
+    DeviceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceSummary'
+
+    DeviceSummary:
+      type: object
+      required: [id, typeId, name, status, states]
+      properties:
+        id:
+          type: string
+          format: uuid
+        typeId:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+          format: uuid
+          nullable: true
+        name:
+          type: string
+        status:
+          type: string
+          enum: [pending, online, offline]
+        states:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceState'
+
+    DeviceTypeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceType'
+
+    CreateDeviceRequest:
+      type: object
+      required: [homeId, typeId, name]
+      properties:
+        homeId:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+          format: uuid
+          nullable: true
+        typeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        serialNumber:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+          description: Адрес для опроса устройства
+
+    CreatedDevice:
+      type: object
+      required: [device, deviceKey]
+      properties:
+        device:
+          $ref: '#/components/schemas/Device'
+        deviceKey:
+          type: string
+          nullable: true
+          description: Возвращается только если address null, статус pending и ид дома не отличается.
+
+    UpdateDeviceRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+        roomId:
+          type: string
+          format: uuid
+          nullable: true
+        address:
+          type: string
+          nullable: true
+
+    Device:
+      type: object
+      required: [id, homeId, name, status, type, states, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+          format: uuid
+          nullable: true
+        name:
+          type: string
+        serialNumber:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+          description: Адрес для опроса устройства
+        status:
+          type: string
+          enum: [pending, online, offline]
+        type:
+          $ref: '#/components/schemas/DeviceType'
+        states:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceState'
+        createdAt:
+          type: string
+          format: date-time
+
+    DeviceType:
+      type: object
+      required: [id, name, manufacturer, protocol, capabilities]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        manufacturer:
+          type: string
+        protocol:
+          type: string
+        capabilities:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Capability'
+
+    Capability:
+      type: object
+      required: [code, kind]
+      properties:
+        code:
+          type: string
+          description: Например, switch, lock или temperature
+        kind:
+          type: string
+          enum: [control, measure]
+        unit:
+          type: string
+          nullable: true
+        allowedValues:
+          type: array
+          nullable: true
+          items:
+            type: string
+
+    DeviceState:
+      type: object
+      required: [capability, value, updatedAt]
+      properties:
+        capability:
+          type: string
+        value:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+
+    CommandRequest:
+      type: object
+      required: [requestId, capability, value]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+          description: Создаёт клиент. При повторе запроса должен быть тем же.
+        capability:
+          type: string
+        value:
+          type: string
+
+    Command:
+      type: object
+      required: [id, requestId, deviceId, capability, value, source, status, createdAt, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        requestId:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+          format: uuid
+        capability:
+          type: string
+        value:
+          type: string
+        source:
+          type: string
+          enum: [user, scenario]
+        status:
+          type: string
+          enum: [requested, completed, failed]
+        error:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Запрос составлен неверно
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            badRequest:
+              value:
+                code: bad_request
+                message: Одно из полей в не верном формате
+    Unauthorized:
+      description: Токена нет, он неверный или просрочен
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value:
+                code: unauthorized
+                message: Требуется вход
+    Forbidden:
+      description: Нет доступа
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            forbidden:
+              value:
+                code: forbidden
+                message: Нет прав доступа
+    DeviceNotFound:
+      description: Устройство не найдено
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            deviceNotFound:
+              value:
+                code: device_not_found
+                message: Устройство не найдено
+    InternalError:
+      description: Ошибка сервера
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            internalError:
+              value:
+                code: internal_error
+                message: Внутренняя ошибка сервера

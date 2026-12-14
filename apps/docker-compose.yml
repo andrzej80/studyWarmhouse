@@ -4,10 +4,36 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: smarthome-postgres
-  ## тут нужно добавить настройки
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # переменная POSTGRES_DB не должна быть задана чтоб инициализация отработала корректно
+      - ./smart_home/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "${POSTGRES_USER:-postgres}", "-d", "smarthome"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - smarthome-network
 
   temperature-api:
-  ## тут нужно добавить приложение
+    build:
+      context: ./temperature-api
+      dockerfile: Dockerfile
+    container_name: temperature-api
+    environment:
+      - PORT=8081
+    ports:
+      - "${TEMPERATURE_API_PORT:-8081}:8081"
+    restart: unless-stopped
+    networks:
+      - smarthome-network
 
   app:
     build:
@@ -19,17 +45,178 @@ services:
         condition: service_healthy
       temperature-api:
         condition: service_started
+      device-gateway:
+        condition: service_started
     environment:
-      - DATABASE_URL=postgres://postgres:postgres@postgres:5432/smarthome
-      - TEMPERATURE_API_URL=http://temperature-api:8081
+      - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/smarthome
+      - TEMPERATURE_API_URL=http://device-gateway:8083
     ports:
-      - "8080:8080"
+      - "${APP_PORT:-8080}:8080"
+    restart: unless-stopped
+    networks:
+      - smarthome-network
+
+  kafka:
+    image: apache/kafka:4.3.1
+    container_name: warmhouse-kafka
+    environment:
+      - KAFKA_NODE_ID=1
+      - KAFKA_PROCESS_ROLES=broker,controller
+      - KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
+      - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
+      - KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1
+      - KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1
+      - KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0
+      - KAFKA_AUTO_CREATE_TOPICS_ENABLE=false
+      - KAFKA_LOG_DIRS=/var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - smarthome-network
+
+  kafka-init:
+    image: apache/kafka:4.3.1
+    container_name: warmhouse-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        for topic in device-commands device-reports device-events telemetry; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic $$topic --partitions 3 --replication-factor 1
+        done
+    networks:
+      - smarthome-network
+
+  devices-db:
+    image: postgres:16-alpine
+    container_name: warmhouse-devices-db
+    environment:
+      - POSTGRES_USER=${DEVICES_DB_USER:-devices}
+      - POSTGRES_PASSWORD=${DEVICES_DB_PASSWORD:-devices}
+      - POSTGRES_DB=devices
+    volumes:
+      - devices_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "${DEVICES_DB_USER:-devices}", "-d", "devices"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - smarthome-network
+
+  telemetry-db:
+    # TimescaleDB - это PostgreSQL с расширением для временных рядов, поэтому переменные образа называются POSTGRES_*
+    image: timescale/timescaledb:2.32.3-pg16
+    container_name: warmhouse-telemetry-db
+    environment:
+      - POSTGRES_USER=${TELEMETRY_DB_USER:-telemetry}
+      - POSTGRES_PASSWORD=${TELEMETRY_DB_PASSWORD:-telemetry}
+      - POSTGRES_DB=telemetry
+    volumes:
+      - telemetry_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "${TELEMETRY_DB_USER:-telemetry}", "-d", "telemetry"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - smarthome-network
+
+  devices-service:
+    build:
+      context: ./devices-service
+      dockerfile: Dockerfile
+    container_name: devices-service
+    depends_on:
+      devices-db:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      - DATABASE_URL=Host=devices-db;Database=devices;Username=${DEVICES_DB_USER:-devices};Password=${DEVICES_DB_PASSWORD:-devices}
+      - KAFKA_BROKERS=kafka:9092
+      # Перенос датчиков из монолита
+      - MONOLITH_URL=http://app:8080
+      - MONOLITH_SYNC_SECONDS=${MONOLITH_SYNC_SECONDS:-15}
+      - TEMPERATURE_API_URL=http://temperature-api:8081
+      - LEGACY_HOME_ID=00000000-0000-4000-8000-000000000001
+      - ALLOWED_DEVICE_HOSTS=temperature-api
+    restart: unless-stopped
+    networks:
+      - smarthome-network
+
+  telemetry-service:
+    build:
+      context: ./telemetry-service
+      dockerfile: Dockerfile
+    container_name: telemetry-service
+    depends_on:
+      telemetry-db:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      - DATABASE_URL=postgresql+psycopg://${TELEMETRY_DB_USER:-telemetry}:${TELEMETRY_DB_PASSWORD:-telemetry}@telemetry-db:5432/telemetry
+      - KAFKA_BROKERS=kafka:9092
+    restart: unless-stopped
+    networks:
+      - smarthome-network
+
+  device-gateway:
+    build:
+      context: ./device-gateway
+      dockerfile: Dockerfile
+    container_name: device-gateway
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      - PORT=8083
+      - KAFKA_BROKERS=kafka:9092
+      - DEVICES_URL=http://devices-service:8082
+      - TEMPERATURE_API_URL=http://temperature-api:8081
+      - POLL_INTERVAL=${POLL_INTERVAL:-30s}
+    restart: unless-stopped
+    networks:
+      - smarthome-network
+
+  api-gateway:
+    image: nginx:1.29-alpine
+    container_name: api-gateway
+    depends_on:
+      - app
+      - devices-service
+      - telemetry-service
+    volumes:
+      - ./api-gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${API_GATEWAY_PORT:-8000}:80"
     restart: unless-stopped
     networks:
       - smarthome-network
 
 volumes:
   postgres_data:
+  kafka_data:
+  devices_data:
+  telemetry_data:
 
 networks:
   smarthome-network:

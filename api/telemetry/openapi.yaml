@@ -1,0 +1,267 @@
+openapi: 3.0.3
+info:
+  title: API сервиса телеметрии
+  version: 1.0.0
+
+servers:
+  - url: https://api.warmhouse.example/api/v1
+    description: API Gateway
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Показания
+
+paths:
+  /telemetry/devices/{deviceId}/latest:
+    get:
+      tags: [Показания]
+      operationId: getLatestReadings
+      summary: Получить последние показания устройства
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+      responses:
+        '200':
+          description: Показания найдены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LatestReadings'
+              examples:
+                temperatureAndHumidity:
+                  summary: Датчик температуры и влажности
+                  value:
+                    deviceId: 3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a
+                    readings:
+                      - capability: temperature
+                        value: 21.5
+                        unit: °C
+                        measuredAt: '2026-12-12T10:14:30Z'
+                      - capability: humidity
+                        value: 45
+                        unit: '%'
+                        measuredAt: '2026-12-12T10:14:30Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ReadingsNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /telemetry/devices/{deviceId}/history:
+    get:
+      tags: [Показания]
+      operationId: getReadingsHistory
+      summary: Получить историю показаний за период
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+        - name: capability
+          in: query
+          required: true
+          schema:
+            type: string
+          example: temperature
+        - name: from
+          in: query
+          required: true
+          description: Включительно
+          schema:
+            type: string
+            format: date-time
+          example: '2026-12-12T00:00:00Z'
+        - name: to
+          in: query
+          required: true
+          description: Не включительно
+          schema:
+            type: string
+            format: date-time
+          example: '2026-12-12T12:00:00Z'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+          example: 2
+      responses:
+        '200':
+          description: История показаний
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingsHistory'
+              examples:
+                temperatureHistory:
+                  summary: История температуры
+                  value:
+                    deviceId: 3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a
+                    capability: temperature
+                    unit: °C
+                    readings:
+                      - value: 21.5
+                        measuredAt: '2026-12-12T10:14:30Z'
+                      - value: 21.3
+                        measuredAt: '2026-12-12T10:13:30Z'
+                    hasMore: true
+                emptyPeriod:
+                  summary: За период показаний нет
+                  value:
+                    deviceId: 3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a
+                    capability: temperature
+                    unit: null
+                    readings: []
+                    hasMore: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ReadingsNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a
+
+  schemas:
+    LatestReadings:
+      type: object
+      required: [deviceId, readings]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        readings:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [capability, value, unit, measuredAt]
+            properties:
+              capability:
+                type: string
+              value:
+                type: number
+                format: double
+              unit:
+                type: string
+              measuredAt:
+                type: string
+                format: date-time
+
+    ReadingsHistory:
+      type: object
+      required: [deviceId, capability, readings, hasMore]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        capability:
+          type: string
+        unit:
+          type: string
+          nullable: true
+        readings:
+          type: array
+          items:
+            type: object
+            required: [value, measuredAt]
+            properties:
+              value:
+                type: number
+                format: double
+              measuredAt:
+                type: string
+                format: date-time
+        hasMore:
+          type: boolean
+          description: Есть ли в периоде более старые показания
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Запрос составлен неверно
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            badRequest:
+              value:
+                code: bad_request
+                message: Идентификатор должен быть в формате UUID
+    Unauthorized:
+      description: Токена нет, он неверный или просрочен
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value:
+                code: unauthorized
+                message: Требуется вход
+    Forbidden:
+      description: Нет доступа к дому
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            forbidden:
+              value:
+                code: forbidden
+                message: Нет доступа к этому дому
+    ReadingsNotFound:
+      description: У устройства ещё нет ни одного показания
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            readingsNotFound:
+              value:
+                code: readings_not_found
+                message: Показания устройства не найдены
+    InternalError:
+      description: Ошибка сервера
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            internalError:
+              value:
+                code: internal_error
+                message: Внутренняя ошибка сервера

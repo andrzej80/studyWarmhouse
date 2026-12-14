@@ -1,0 +1,54 @@
+@startuml WarmHouse_Container
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+title Диаграмма контейнеров: «Тёплый дом», To-Be
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+Person(user, "Пользователь", "Сам подключает устройства, управляет ими, настраивает сценарии и смотрит телеметрию")
+Person(support, "Специалист поддержки", "Сотрудник компании: помогает пользователям с подключением и работой устройств")
+
+System_Boundary(warmhouse, "Экосистема «Тёплый дом»") {
+  Container(web, "Веб-приложение", "SPA, TypeScript", "Интерфейс пользователя")
+  Container(api_gateway, "API Gateway", "Nginx", "Единая точка входа: маршрутизация, TLS, ограничение числа запросов")
+
+  Container(users, "Сервис пользователей и домов", "Go", "Учётные записи, вход, роли, дома и права доступа")
+  Container(devices, "Сервис управления устройствами", "C#, .NET", "Реестр, типы и возможности устройств, команды и состояния")
+  Container(telemetry, "Сервис телеметрии", "Python, FastAPI", "Приём, хранение и выдача показаний датчиков")
+  Container(scenarios, "Сервис сценариев", "Go", "Проверяет условия и запрашивает выполнение команд")
+
+  ContainerDb(users_db, "БД пользователей", "PostgreSQL", "Пользователи, дома, помещения, права")
+  ContainerDb(devices_db, "БД устройств", "PostgreSQL", "Устройства, типы, команды, состояния")
+  ContainerDb(telemetry_db, "БД телеметрии", "TimescaleDB", "История показаний")
+  ContainerDb(scenarios_db, "БД сценариев", "PostgreSQL", "Сценарии и журнал запусков")
+
+  ContainerQueue(broker, "Брокер сообщений", "Kafka", "Передаёт события и команды между сервисами")
+  Container(device_gateway, "Шлюз устройств", "Go", "Держит связь с устройствами, переводит протоколы в единый формат")
+}
+
+System_Ext(home_devices, "Устройства в доме", "Устройства: датчики, реле отопления, свет, ворота и другие")
+
+Rel(user, web, "Управляет домом", "HTTPS")
+Rel(support, web, "Помогает пользователям", "HTTPS")
+Rel(web, api_gateway, "Отправляет запросы", "HTTPS/JSON")
+
+Rel(api_gateway, users, "Вход, дома, права", "HTTP/JSON")
+Rel(api_gateway, devices, "Устройства и команды", "HTTP/JSON")
+Rel(api_gateway, telemetry, "Показания", "HTTP/JSON")
+Rel(api_gateway, scenarios, "Сценарии", "HTTP/JSON")
+
+Rel(users, users_db, "Читает и пишет", "SQL")
+Rel(devices, devices_db, "Читает и пишет", "SQL")
+Rel(telemetry, telemetry_db, "Читает и пишет", "SQL")
+Rel(scenarios, scenarios_db, "Читает и пишет", "SQL")
+
+Rel(devices, broker, "Публикует команды и изменения устройств, читает результаты, состояния и запросы сценариев", "Kafka")
+Rel(telemetry, broker, "Забирает показания для записи в БД", "Kafka")
+Rel(scenarios, broker, "Читает показания и изменения устройств, публикует запросы на команды", "Kafka")
+Rel_U(device_gateway, devices, "Загружает настройки устройств при запуске", "HTTP/JSON")
+BiRel_U(device_gateway, broker, "Читает команды и изменения устройств, публикует показания, состояния и результаты", "Kafka")
+
+BiRel(device_gateway, home_devices, "Отправляет команды, получает показания", "MQTT, HTTP, протоколы партнёров")
+
+@enduml

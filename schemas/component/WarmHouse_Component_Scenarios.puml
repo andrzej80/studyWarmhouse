@@ -1,0 +1,38 @@
+@startuml WarmHouse_Component_Scenarios
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+title Диаграмма компонентов: сервис сценариев
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+Container(api_gateway, "API Gateway", "Nginx", "Единая точка входа")
+
+Container_Boundary(scenarios, "Сервис сценариев") {
+  Component(api, "API сценариев", "Go, HTTP", "Создание, изменение, включение и отключение сценариев")
+  Component(access, "Проверка доступа", "Middleware", "Проверяет подпись токена и сравнивает дом со списком домов в токене. В БД не обращается")
+  Component(manager, "Управление сценариями", "Сервис", "Проверяет и сохраняет сценарии")
+  Component(consumer, "Приёмник событий", "Kafka consumer", "Получает показания и изменения устройств")
+  Component(scheduler, "Планировщик", "Сервис", "Запускает сценарии по времени")
+  Component(engine, "Проверка условий", "Сервис", "Запускает сценарий, когда условие стало истинным. Ограничивает частоту запусков, чтобы сценарии не зациклились")
+  Component(actions, "Запуск действий", "Kafka producer", "Запрашивает выполнение команд")
+  Component(repo, "Репозиторий сценариев", "pgx", "Доступ к данным")
+}
+
+ContainerDb(db, "БД сценариев", "PostgreSQL", "Сценарии и журнал запусков")
+ContainerQueue(broker, "Брокер сообщений", "Kafka", "События и команды")
+
+Rel(api_gateway, api, "Запросы пользователя", "HTTP/JSON")
+Rel(api, access, "Передаёт токен и дом")
+Rel(api, manager, "Передаёт сценарий")
+Rel(manager, repo, "Сохраняет сценарий")
+Rel(consumer, broker, "Читает: telemetry.received, device.state.changed, device.removed", "Kafka")
+Rel(consumer, engine, "Показание или состояние")
+Rel(consumer, manager, "Устройство удалено: отключить его сценарии")
+Rel(scheduler, engine, "Наступило время")
+Rel(engine, repo, "Читает сценарии, пишет журнал")
+Rel(engine, actions, "Условие выполнено")
+Rel(actions, broker, "Публикует: scenario.action.requested", "Kafka")
+Rel(repo, db, "Читает и пишет", "SQL")
+
+@enduml

@@ -1,0 +1,43 @@
+@startuml WarmHouse_Component_Devices
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+title Диаграмма компонентов: сервис управления устройствами
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+Container(api_gateway, "API Gateway", "Nginx", "Единая точка входа")
+
+Container_Boundary(devices, "Сервис управления устройствами") {
+  Component(api, "API устройств", "ASP.NET Core", "Принимает запросы на подключение, изменение и управление устройствами")
+  Component(access, "Проверка доступа", "Middleware", "Проверяет подпись токена и сравнивает дом со списком домов в токене. В БД не обращается")
+  Component(registry, "Реестр устройств", "Сервис", "Подключает, изменяет и удаляет устройства")
+  Component(types, "Каталог типов", "Сервис", "Хранит типы устройств, их протоколы и возможности")
+  Component(commands, "Обработчик команд", "Сервис", "Проверяет, что устройство поддерживает команду, и ведёт её статус")
+  Component(state, "Менеджер состояния", "Сервис", "Обновляет состояние устройств и статусы команд. Сообщает о состоянии, только если оно изменилось")
+  Component(consumer, "Приёмник сообщений", "Kafka consumer", "Получает состояния, результаты команд и запросы сценариев")
+  Component(outbox, "Отправитель сообщений", "Transactional Outbox", "Публикует сообщения, сохранённые вместе с данными")
+  Component(repo, "Репозитории", "EF Core", "Доступ к данным")
+}
+
+ContainerDb(db, "БД устройств", "PostgreSQL", "Устройства, типы, команды, состояния, outbox")
+ContainerQueue(broker, "Брокер сообщений", "Kafka", "События и команды")
+
+Rel(api_gateway, api, "Запросы пользователя", "HTTP/JSON")
+Rel(api, access, "Передаёт токен и дом")
+Rel(api, registry, "Управляет устройствами")
+Rel(api, commands, "Передаёт команду")
+Rel(registry, types, "Проверяет тип устройства")
+Rel(commands, types, "Проверяет возможность")
+Rel(consumer, commands, "Запрос сценария")
+Rel(consumer, state, "Состояние или результат команды")
+Rel(registry, repo, "Сохраняет устройство и событие")
+Rel(types, repo, "Читает типы")
+Rel(commands, repo, "Сохраняет команду и сообщение")
+Rel(state, repo, "Сохраняет состояние и событие")
+Rel(outbox, repo, "Читает неотправленные сообщения")
+Rel(repo, db, "Читает и пишет", "SQL")
+Rel(outbox, broker, "Публикует: device.command.requested, device.state.changed, device.registered / updated / removed", "Kafka")
+Rel(consumer, broker, "Читает: device.state.reported, device.command.completed / failed, scenario.action.requested", "Kafka")
+
+@enduml

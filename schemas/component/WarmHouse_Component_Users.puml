@@ -1,0 +1,34 @@
+@startuml WarmHouse_Component_Users
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+title Диаграмма компонентов: сервис пользователей и домов
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+Container(api_gateway, "API Gateway", "Nginx", "Единая точка входа")
+
+Container_Boundary(users, "Сервис пользователей и домов") {
+  Component(auth_api, "API входа", "Go, HTTP", "Регистрация, вход, обновление токена")
+  Component(homes_api, "API домов", "Go, HTTP", "Дома, помещения и доступ к ним")
+  Component(accounts, "Учётные записи", "Сервис", "Создаёт пользователей и проверяет пароли")
+  Component(tokens, "Выпуск токенов", "JWT", "Подписывает токен с ролью и списком доступных домов. Срок действия - несколько минут")
+  Component(access, "Проверка токена", "Middleware", "Проверяет подпись токена открытым ключом и определяет пользователя")
+  Component(homes, "Дома и права", "Сервис", "Управляет домами, помещениями и правами. Проверяет права пользователя на дом по БД")
+  Component(repo, "Репозитории", "pgx", "Доступ к данным")
+}
+
+ContainerDb(db, "БД пользователей", "PostgreSQL", "Пользователи, дома, помещения, права")
+
+Rel(api_gateway, auth_api, "Регистрация и вход", "HTTP/JSON")
+Rel(api_gateway, homes_api, "Управление домами", "HTTP/JSON")
+Rel(auth_api, accounts, "Проверяет пользователя")
+Rel(auth_api, tokens, "Запрашивает токен")
+Rel(homes_api, access, "Передаёт токен")
+Rel(homes_api, homes, "Управляет домами и правами")
+Rel(tokens, homes, "Получает список домов")
+Rel(accounts, repo, "Читает и пишет")
+Rel(homes, repo, "Читает и пишет")
+Rel(repo, db, "Читает и пишет", "SQL")
+
+@enduml

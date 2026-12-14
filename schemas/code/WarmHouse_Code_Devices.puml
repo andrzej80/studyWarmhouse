@@ -1,0 +1,140 @@
+@startuml WarmHouse_Code_Devices
+title Диаграмма кода: модель сервиса управления устройствами
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "Модель" {
+  class Device {
+    +Id: Guid
+    +HomeId: Guid
+    +RoomId: Guid?
+    +Name: string
+    +SerialNumber: string?
+    +Address: string?
+    +Status: DeviceStatus
+    +Supports(capability: string, value: string): bool
+    +ApplyState(capability: string, value: string, at: DateTime): void
+  }
+
+  class DeviceType {
+    +Id: Guid
+    +Name: string
+    +Manufacturer: string
+    +Protocol: string
+  }
+
+  class Capability {
+    +Code: string
+    +Kind: CapabilityKind
+    +Unit: string?
+    +AllowedValues: string[]
+    +Accepts(value: string): bool
+  }
+
+  class DeviceState {
+    +Capability: string
+    +Value: string
+    +UpdatedAt: DateTime
+  }
+
+  class Command {
+    +Id: Guid
+    +RequestId: Guid
+    +DeviceId: Guid
+    +Capability: string
+    +Value: string
+    +Source: CommandSource
+    +InitiatorId: Guid
+    +Status: CommandStatus
+    +CreatedAt: DateTime
+    +ExpiresAt: DateTime
+    +Complete(): void
+    +Fail(reason: string): void
+  }
+
+  enum DeviceStatus {
+    Pending
+    Online
+    Offline
+  }
+
+  enum CapabilityKind {
+    Control
+    Measure
+  }
+
+  enum CommandSource {
+    User
+    Scenario
+  }
+
+  enum CommandStatus {
+    Requested
+    Completed
+    Failed
+  }
+}
+
+package "Обработка команд" {
+  class CommandHandler {
+    +Handle(request: CommandRequest): Command
+  }
+
+  class StateManager {
+    +OnStateReported(message: StateReported): void
+    +OnCommandCompleted(commandId: Guid): void
+    +OnCommandFailed(commandId: Guid, reason: string): void
+  }
+
+  class CommandRequest {
+    +RequestId: Guid
+    +DeviceId: Guid
+    +Capability: string
+    +Value: string
+    +Source: CommandSource
+    +InitiatorId: Guid
+  }
+
+  interface IDeviceRepository {
+    +Get(id: Guid): Device
+    +Save(device: Device): void
+  }
+
+  interface ICommandRepository {
+    +Get(id: Guid): Command
+    +FindByRequestId(requestId: Guid): Command?
+    +Save(command: Command): void
+  }
+
+  interface IOutbox {
+    +Add(topic: string, message: object): void
+  }
+}
+
+Device "*" --> "1" DeviceType : имеет тип
+DeviceType "1" *-- "1..*" Capability : описывает
+Device "1" *-- "*" DeviceState : хранит
+Command "*" ..> "1" Device : по DeviceId
+Device --> DeviceStatus
+Capability --> CapabilityKind
+Command --> CommandSource
+Command --> CommandStatus
+
+CommandHandler ..> CommandRequest : принимает
+CommandHandler ..> Command : создаёт
+CommandHandler --> IDeviceRepository
+CommandHandler --> ICommandRepository
+CommandHandler --> IOutbox
+StateManager --> IDeviceRepository
+StateManager --> ICommandRepository
+StateManager --> IOutbox
+
+note right of Capability
+  Примеры:
+  switch: on, off - отопление, свет
+  lock: locked, unlocked - ворота (доп проверки безопасности)
+  temperature: число, °C - датчик
+end note
+
+@enduml

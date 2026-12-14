@@ -1,0 +1,457 @@
+asyncapi: 3.0.0
+info:
+  title: Сообщения сервиса управления устройствами
+  version: 1.0.0
+
+defaultContentType: application/json
+
+servers:
+  kafka:
+    host: kafka:9092
+    protocol: kafka
+
+channels:
+  deviceCommands:
+    address: device-commands
+    description: Команды для устройств
+    messages:
+      commandRequested:
+        $ref: '#/components/messages/CommandRequested'
+
+  deviceReports:
+    address: device-reports
+    description: Состояния устройств и результаты команд
+    messages:
+      stateReported:
+        $ref: '#/components/messages/StateReported'
+      commandCompleted:
+        $ref: '#/components/messages/CommandCompleted'
+      commandFailed:
+        $ref: '#/components/messages/CommandFailed'
+
+  deviceEvents:
+    address: device-events
+    description: Изменения устройств
+    messages:
+      stateChanged:
+        $ref: '#/components/messages/StateChanged'
+      deviceRegistered:
+        $ref: '#/components/messages/DeviceRegistered'
+      deviceUpdated:
+        $ref: '#/components/messages/DeviceUpdated'
+      deviceRemoved:
+        $ref: '#/components/messages/DeviceRemoved'
+
+  scenarioActions:
+    address: scenario-actions
+    description: Запросы на команды от сценариев
+    messages:
+      actionRequested:
+        $ref: '#/components/messages/ScenarioActionRequested'
+
+operations:
+  sendCommand:
+    action: send
+    summary: Передать команду шлюзу устройств
+    channel:
+      $ref: '#/channels/deviceCommands'
+
+  receiveReports:
+    action: receive
+    summary: Получить состояния устройств и результаты команд
+    channel:
+      $ref: '#/channels/deviceReports'
+
+  sendDeviceEvents:
+    action: send
+    summary: Сообщить об изменении устройства
+    channel:
+      $ref: '#/channels/deviceEvents'
+
+  receiveScenarioActions:
+    action: receive
+    summary: Получить запрос на команду от сценария
+    channel:
+      $ref: '#/channels/scenarioActions'
+
+components:
+  messages:
+    CommandRequested:
+      name: device.command.requested
+      title: Выполнить команду
+      payload:
+        $ref: '#/components/schemas/CommandRequestedPayload'
+      examples:
+        - name: turnOnHeating
+          summary: Включить отопление
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000001
+            type: device.command.requested
+            occurredAt: '2026-12-12T10:15:00Z'
+            data:
+              commandId: e4b7c1d0-2f3a-4b5c-8d6e-7f8091a2b3c4
+              deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+              capability: switch
+              value: 'on'
+              expiresAt: '2026-12-12T10:16:00Z'
+
+    CommandCompleted:
+      name: device.command.completed
+      title: Команда выполнена
+      payload:
+        $ref: '#/components/schemas/CommandCompletedPayload'
+      examples:
+        - name: completed
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000002
+            type: device.command.completed
+            occurredAt: '2026-12-12T10:15:01Z'
+            data:
+              commandId: e4b7c1d0-2f3a-4b5c-8d6e-7f8091a2b3c4
+              deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+
+    CommandFailed:
+      name: device.command.failed
+      title: Команда не выполнена
+      payload:
+        $ref: '#/components/schemas/CommandFailedPayload'
+      examples:
+        - name: noResponse
+          summary: Устройство не ответило
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000003
+            type: device.command.failed
+            occurredAt: '2026-12-12T10:15:30Z'
+            data:
+              commandId: e4b7c1d0-2f3a-4b5c-8d6e-7f8091a2b3c4
+              deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+              reason: no_response
+
+    StateReported:
+      name: device.state.reported
+      title: Устройство сообщило состояние
+      payload:
+        $ref: '#/components/schemas/StateReportedPayload'
+      examples:
+        - name: relayOn
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000004
+            type: device.state.reported
+            occurredAt: '2026-12-12T10:15:01Z'
+            data:
+              deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+              status: online
+              states:
+                - capability: switch
+                  value: 'on'
+
+    StateChanged:
+      name: device.state.changed
+      title: Состояние устройства изменилось
+      payload:
+        $ref: '#/components/schemas/StateChangedPayload'
+      examples:
+        - name: relayTurnedOn
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000005
+            type: device.state.changed
+            occurredAt: '2026-12-12T10:15:01Z'
+            data:
+              deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+              homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+              status: online
+              states:
+                - capability: switch
+                  value: 'on'
+
+    DeviceRegistered:
+      name: device.registered
+      title: Устройство подключено
+      payload:
+        $ref: '#/components/schemas/DeviceRegisteredPayload'
+      examples:
+        - name: registered
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000006
+            type: device.registered
+            occurredAt: '2026-12-01T08:30:00Z'
+            data:
+              deviceId: 3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a
+              homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+              protocol: http
+              address: http://temperature-api:8081/temperature/7
+              keyHash: null
+
+    DeviceUpdated:
+      name: device.updated
+      title: Настройки устройства изменены
+      payload:
+        $ref: '#/components/schemas/DeviceUpdatedPayload'
+      examples:
+        - name: updated
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000007
+            type: device.updated
+            occurredAt: '2026-12-02T09:00:00Z'
+            data:
+              deviceId: 3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a
+              homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+              protocol: http
+              address: http://temperature-api:8081/temperature/8
+              keyHash: null
+
+    DeviceRemoved:
+      name: device.removed
+      title: Устройство удалено
+      payload:
+        $ref: '#/components/schemas/DeviceRemovedPayload'
+      examples:
+        - name: removed
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000008
+            type: device.removed
+            occurredAt: '2026-12-10T12:00:00Z'
+            data:
+              deviceId: 3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a
+              homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+
+    ScenarioActionRequested:
+      name: scenario.action.requested
+      title: Сценарий запросил команду
+      payload:
+        $ref: '#/components/schemas/ScenarioActionRequestedPayload'
+      examples:
+        - name: coldRoom
+          summary: В комнате холодно, включить отопление
+          payload:
+            messageId: 11111111-1a2b-4c3d-8e4f-000000000009
+            type: scenario.action.requested
+            occurredAt: '2026-12-12T10:14:59Z'
+            data:
+              requestId: 8a7b6c5d-4e3f-4a1b-9c8d-7e6f5a4b3c2d
+              scenarioId: 6f5e4d3c-2b1a-4098-8765-43210fedcba9
+              homeId: 2c9d4a71-8e0b-4f5d-a6a3-91b7e2d4c801
+              deviceId: 7b1f0c5e-3a52-4c0e-9d55-0f6f3c1a2b10
+              capability: switch
+              value: 'on'
+
+  schemas:
+    Envelope:
+      type: object
+      required: [messageId, type, occurredAt, data]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        type:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+
+    State:
+      type: object
+      required: [capability, value]
+      properties:
+        capability:
+          type: string
+        value:
+          type: string
+
+    ConnectionStatus:
+      type: string
+      enum: [online, offline]
+
+    ConnectionSettings:
+      type: object
+      required: [deviceId, homeId, protocol]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        homeId:
+          type: string
+          format: uuid
+        protocol:
+          type: string
+        address:
+          type: [string, 'null']
+          description: Адрес для опроса устройства
+        keyHash:
+          type: [string, 'null']
+
+    CommandRequestedPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: device.command.requested
+            data:
+              type: object
+              required: [commandId, deviceId, capability, value, expiresAt]
+              properties:
+                commandId:
+                  type: string
+                  format: uuid
+                deviceId:
+                  type: string
+                  format: uuid
+                capability:
+                  type: string
+                value:
+                  type: string
+                expiresAt:
+                  type: string
+                  format: date-time
+
+    CommandCompletedPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: device.command.completed
+            data:
+              type: object
+              required: [commandId, deviceId]
+              properties:
+                commandId:
+                  type: string
+                  format: uuid
+                deviceId:
+                  type: string
+                  format: uuid
+
+    CommandFailedPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: device.command.failed
+            data:
+              type: object
+              required: [commandId, deviceId, reason]
+              properties:
+                commandId:
+                  type: string
+                  format: uuid
+                deviceId:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+                  enum: [expired, no_response, rejected]
+
+    StateReportedPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: device.state.reported
+            data:
+              type: object
+              required: [deviceId, status, states]
+              properties:
+                deviceId:
+                  type: string
+                  format: uuid
+                status:
+                  $ref: '#/components/schemas/ConnectionStatus'
+                states:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/State'
+
+    StateChangedPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: device.state.changed
+            data:
+              type: object
+              required: [deviceId, homeId, status, states]
+              properties:
+                deviceId:
+                  type: string
+                  format: uuid
+                homeId:
+                  type: string
+                  format: uuid
+                status:
+                  $ref: '#/components/schemas/ConnectionStatus'
+                states:
+                  type: array
+                  description: Только изменившиеся состояния
+                  items:
+                    $ref: '#/components/schemas/State'
+
+    DeviceRegisteredPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: device.registered
+            data:
+              $ref: '#/components/schemas/ConnectionSettings'
+
+    DeviceUpdatedPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: device.updated
+            data:
+              $ref: '#/components/schemas/ConnectionSettings'
+
+    DeviceRemovedPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: device.removed
+            data:
+              type: object
+              required: [deviceId, homeId]
+              properties:
+                deviceId:
+                  type: string
+                  format: uuid
+                homeId:
+                  type: string
+                  format: uuid
+
+    ScenarioActionRequestedPayload:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            type:
+              const: scenario.action.requested
+            data:
+              type: object
+              required: [requestId, scenarioId, homeId, deviceId, capability, value]
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+                scenarioId:
+                  type: string
+                  format: uuid
+                homeId:
+                  type: string
+                  format: uuid
+                deviceId:
+                  type: string
+                  format: uuid
+                capability:
+                  type: string
+                value:
+                  type: string

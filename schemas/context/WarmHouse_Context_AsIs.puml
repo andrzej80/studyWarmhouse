@@ -1,0 +1,22 @@
+@startuml WarmHouse_Context_AsIs
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+title Диаграмма контекста: «Тёплый дом», As-Is
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+
+Person(user, "Пользователь", "Владелец дома: следит за температурой и управляет отоплением. Сам подключить датчик не может")
+Person(installer, "Специалист по подключению", "Сотрудник компании: выезжает в дом и подключает отопление к системе")
+
+System(smart_home, "Тёплый дом (монолит)", "Go-приложение. Хранит реестр датчиков, отдаёт текущую температуру, управляет отоплением")
+
+System_Ext(sensors, "Датчики температуры", "Установлены в домах. Опрашиваются через Temperature API по ID датчика или по помещению")
+System_Ext(heating, "Реле отопления", "Установлены в доме, включают и выключают отопление по команде")
+
+Rel(user, smart_home, "Смотрит температуру, включает и выключает отопление", "Веб-интерфейс, HTTP/JSON")
+Rel(installer, smart_home, "Регистрирует датчики при подключении дома", "HTTP/JSON")
+Rel(smart_home, sensors, "Запрашивает текущую температуру", "Синхронно, HTTP/JSON, Temperature API")
+Rel(smart_home, heating, "Включает и выключает отопление", "Синхронно.")
+
+@enduml
